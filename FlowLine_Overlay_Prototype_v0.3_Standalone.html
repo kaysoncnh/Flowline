@@ -1,0 +1,823 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#11151a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="FlowLine">
+  <title>FlowLine Overlay Prototype</title>
+  <style>
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang TC", "Noto Sans TC", sans-serif;
+  --bg: #11151a;
+  --panel: rgba(28, 34, 41, .94);
+  --panel-soft: rgba(255, 255, 255, .055);
+  --text: #f3f5f7;
+  --muted: #9aa5b1;
+  --track: rgba(221, 229, 238, .20);
+  --accent: #dce6ef;
+  --danger: #ff6b6b;
+  --rail-x: 26px;
+  --rail-top: max(30px, env(safe-area-inset-top));
+  --rail-bottom: max(32px, env(safe-area-inset-bottom));
+  --radius: 18px;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--bg); }
+body { touch-action: manipulation; }
+button, input { font: inherit; }
+button { color: inherit; }
+
+.app, .stage { width: 100%; height: 100%; min-height: 320px; }
+.app {
+  position: relative;
+  overflow: hidden;
+  color: var(--text);
+  background:
+    radial-gradient(circle at 15% 50%, rgba(123, 151, 178, .07), transparent 36%),
+    var(--bg);
+}
+.stage { position: relative; }
+.stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid rgba(255, 255, 255, .035);
+}
+
+.timeline-hit-area {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  top: var(--rail-top);
+  bottom: var(--rail-bottom);
+  width: 54px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.timeline-hit-area:focus-visible { outline: 2px solid #fff; outline-offset: -4px; border-radius: 10px; }
+.timeline {
+  position: absolute;
+  z-index: 20;
+  left: var(--rail-x);
+  top: var(--rail-top);
+  bottom: var(--rail-bottom);
+  width: 2px;
+  pointer-events: none;
+}
+.timeline-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: linear-gradient(to bottom, rgba(255,255,255,.24), rgba(255,255,255,.11));
+}
+.event-markers { position: absolute; inset: 0; }
+.event-marker {
+  position: absolute;
+  left: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--event-color);
+  opacity: .65;
+  box-shadow: 0 0 0 2px var(--bg);
+  transition: width .2s ease, height .2s ease, opacity .2s ease;
+}
+.event-marker.completed { opacity: .27; }
+.event-marker.current { width: 11px; height: 11px; opacity: .95; }
+.time-marker {
+  position: absolute;
+  z-index: 5;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  transition: top .22s linear;
+}
+.time-marker-ring {
+  display: block;
+  width: 100%; height: 100%; border-radius: 50%;
+  background: #f7fafc;
+  border: 3px solid rgba(10, 14, 18, .85);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.55), 0 2px 8px rgba(0,0,0,.45);
+}
+.time-marker.urgent .time-marker-ring { background: #ff8c68; }
+.time-marker.critical .time-marker-ring { background: #ff5d69; }
+
+.event-labels {
+  position: absolute;
+  z-index: 12;
+  left: 48px;
+  right: 14px;
+  top: var(--rail-top);
+  bottom: var(--rail-bottom);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity .18s ease, transform .18s ease;
+}
+.event-label {
+  position: absolute;
+  left: 0;
+  max-width: calc(100% - 4px);
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 22px;
+  padding: 2px 8px 2px 7px;
+  border-radius: 7px;
+  background: rgba(17, 21, 26, .76);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 11px;
+  line-height: 1.25;
+  color: #bdc7d0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.event-label i { flex: 0 0 auto; width: 5px; height: 5px; border-radius: 50%; background: var(--event-color); }
+.event-label b { overflow: hidden; text-overflow: ellipsis; font-weight: 560; }
+.event-label time { margin-left: auto; color: #7f8a94; font-variant-numeric: tabular-nums; }
+.event-label.current { color: #fff; background: rgba(48, 58, 68, .92); }
+.event-label.completed { opacity: .46; }
+
+.now-card {
+  position: absolute;
+  z-index: 22;
+  left: 50px;
+  right: 12px;
+  top: 50%;
+  display: grid;
+  grid-template-columns: 3px 1fr;
+  gap: 10px;
+  transform: translateY(-50%);
+  min-height: 136px;
+  padding: 15px 14px 14px 11px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.085);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 18px 50px rgba(0,0,0,.28);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  transition: opacity .18s ease, transform .18s ease;
+}
+.now-card-accent { width: 3px; border-radius: 999px; background: var(--current-color, #9aa5b1); }
+.now-card-copy { min-width: 0; }
+.eyebrow { margin: 0 0 5px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .11em; text-transform: uppercase; }
+.now-card h1 { margin: 0 0 13px; font-size: clamp(18px, 6vw, 25px); line-height: 1.06; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.time-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.time-grid div { min-width: 0; }
+.time-grid span { display: block; min-height: 25px; margin-bottom: 3px; color: var(--muted); font-size: 9px; line-height: 1.25; overflow: hidden; }
+.time-grid strong { font-size: clamp(18px, 6vw, 24px); font-weight: 590; font-variant-numeric: tabular-nums; }
+
+.mode-b-summary {
+  position: absolute;
+  z-index: 10;
+  left: 51px;
+  right: 14px;
+  top: max(18px, env(safe-area-inset-top));
+  display: none;
+  padding: 10px 11px;
+  border: 1px solid rgba(255,255,255,.065);
+  border-radius: 13px;
+  background: rgba(24,29,35,.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.mode-b-summary span, .mode-b-summary small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mode-b-summary span { color: #c7d0d8; font-size: 11px; }
+.mode-b-summary strong { display: block; margin: 2px 0; font-size: 25px; font-variant-numeric: tabular-nums; }
+.mode-b-summary small { color: var(--muted); font-size: 9px; }
+.mode-b .mode-b-summary { display: block; }
+
+.controls {
+  position: absolute;
+  z-index: 40;
+  left: 50px;
+  right: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid rgba(255,255,255,.07);
+  border-radius: 15px;
+  background: rgba(19,24,29,.89);
+  box-shadow: 0 12px 35px rgba(0,0,0,.24);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  transition: opacity .18s ease, transform .18s ease;
+}
+.control {
+  min-width: 0;
+  min-height: 43px;
+  padding: 5px 3px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255,255,255,.045);
+  color: #adb7c0;
+  cursor: pointer;
+}
+.control > span { display: block; }
+.control > span:first-child { font-size: 17px; line-height: 16px; }
+.control > span:last-child { margin-top: 3px; font-size: 8px; }
+.control.primary { background: #e4ebf1; color: #11161b; }
+.control:active { transform: scale(.96); }
+
+.peek-button {
+  position: absolute;
+  z-index: 35;
+  left: 7px;
+  bottom: max(3px, env(safe-area-inset-bottom));
+  width: 38px;
+  height: 28px;
+  padding: 0 0 8px;
+  border: 0;
+  background: transparent;
+  color: rgba(255,255,255,.30);
+  font-weight: 800;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+
+.is-collapsed .event-labels,
+.is-collapsed .now-card,
+.is-collapsed .controls { opacity: 0; pointer-events: none; transform: translateX(-8px); }
+.is-collapsed .now-card { transform: translate(-8px, -50%); }
+.is-collapsed.mode-b .mode-b-summary { opacity: 1; }
+.app:not(.is-collapsed) .mode-b-summary { opacity: 0; pointer-events: none; }
+
+.settings-dialog {
+  width: min(440px, calc(100% - 12px));
+  height: min(780px, calc(100% - 12px));
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.11);
+  border-radius: 21px;
+  background: #181d23;
+  color: var(--text);
+  box-shadow: 0 30px 80px rgba(0,0,0,.48);
+}
+.settings-dialog::backdrop { background: rgba(3,6,9,.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.settings-dialog form { display: grid; grid-template-rows: auto minmax(0,1fr) auto; height: 100%; }
+.dialog-header, .dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 15px 16px; }
+.dialog-header { border-bottom: 1px solid rgba(255,255,255,.075); }
+.dialog-header h2 { margin: 0; font-size: 20px; }
+.icon-button { width: 44px; height: 44px; border: 0; border-radius: 12px; background: rgba(255,255,255,.06); font-size: 26px; color: #b9c3cb; }
+.settings-scroll { min-height: 0; overflow-y: auto; padding: 15px 16px 20px; overscroll-behavior: contain; }
+.field { display: block; margin-bottom: 13px; }
+.field > span, .mode-picker legend { display: block; margin: 0 0 6px; color: #aab4bd; font-size: 11px; }
+.field input, .event-row input[type="text"], .event-row input[type="number"] {
+  width: 100%; height: 44px; border: 1px solid rgba(255,255,255,.09); border-radius: 11px; padding: 0 11px; outline: 0; background: rgba(255,255,255,.05); color: #fff;
+}
+.field input:focus, .event-row input:focus { border-color: rgba(255,255,255,.38); }
+.mode-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 4px 0 20px; padding: 0; border: 0; }
+.mode-picker legend { grid-column: 1 / -1; }
+.mode-picker label { position: relative; }
+.mode-picker input { position: absolute; opacity: 0; }
+.mode-picker label > span { display: grid; grid-template-columns: 28px 1fr; min-height: 72px; padding: 10px; border: 1px solid rgba(255,255,255,.08); border-radius: 12px; background: rgba(255,255,255,.035); }
+.mode-picker b { grid-row: 1 / 3; align-self: center; font-size: 21px; }
+.mode-picker em { font-size: 12px; font-style: normal; font-weight: 600; }
+.mode-picker small { color: #8f9aa4; font-size: 9px; line-height: 1.25; }
+.mode-picker input:checked + span { border-color: #d9e3ec; background: rgba(217,227,236,.10); }
+.section-heading { display: flex; align-items: end; justify-content: space-between; gap: 10px; margin: 0 0 9px; }
+.section-heading h3, .section-heading p { margin: 0; }
+.section-heading h3 { font-size: 15px; }
+.section-heading p { margin-top: 3px; color: #818c96; font-size: 9px; }
+.text-button { min-height: 36px; border: 0; border-radius: 9px; padding: 0 10px; background: rgba(255,255,255,.07); color: #d9e2ea; font-size: 11px; }
+.event-editor { display: grid; gap: 7px; }
+.event-row { display: grid; grid-template-columns: 35px minmax(0,1fr) 61px 35px; gap: 6px; align-items: center; padding: 7px; border-radius: 12px; background: rgba(255,255,255,.035); }
+.event-row input[type="color"] { width: 34px; height: 34px; border: 0; padding: 2px; border-radius: 50%; background: transparent; }
+.event-row input[type="text"], .event-row input[type="number"] { height: 36px; min-width: 0; padding: 0 8px; font-size: 11px; }
+.event-row .delete-event { width: 34px; height: 34px; border: 0; border-radius: 9px; background: rgba(255,107,107,.09); color: #d99393; }
+.dialog-footer { border-top: 1px solid rgba(255,255,255,.075); }
+.secondary-button, .save-button { min-height: 44px; border: 0; border-radius: 12px; padding: 0 14px; font-weight: 650; font-size: 12px; }
+.secondary-button { background: rgba(255,255,255,.06); color: #acb6bf; }
+.save-button { flex: 1; background: #e2eaf1; color: #12171c; }
+
+.toast { position: absolute; z-index: 100; left: 50%; bottom: 80px; max-width: calc(100% - 30px); transform: translate(-50%, 10px); padding: 9px 13px; border-radius: 999px; background: #eff4f8; color: #11161b; font-size: 11px; opacity: 0; pointer-events: none; transition: .2s ease; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 250px) {
+  :root { --rail-x: 22px; }
+  .timeline-hit-area { width: 45px; }
+  .event-labels, .now-card, .controls, .mode-b-summary { left: 42px; right: 7px; }
+  .now-card { padding: 12px 9px 11px 8px; }
+  .time-grid { gap: 5px; }
+  .controls { grid-template-columns: repeat(2, 1fr); }
+  .event-label time { display: none; }
+}
+
+@media (max-height: 560px) {
+  :root { --rail-top: 22px; --rail-bottom: 24px; }
+  .now-card { min-height: 106px; padding-top: 10px; padding-bottom: 9px; }
+  .now-card h1 { margin-bottom: 8px; }
+  .time-grid span { min-height: auto; }
+  .controls { grid-template-columns: repeat(4, 1fr); bottom: 5px; }
+  .control { min-height: 37px; }
+  .control > span:last-child { display: none; }
+  .mode-b-summary { top: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+
+  </style>
+</head>
+<body>
+  <main id="app" class="app mode-a is-collapsed" aria-label="FlowLine 簡報時間線">
+    <section id="stage" class="stage">
+      <button id="timelineToggle" class="timeline-hit-area" type="button" aria-label="顯示時間線詳情" aria-expanded="false"></button>
+      <div class="timeline" aria-hidden="true">
+        <div id="timelineTrack" class="timeline-track"></div>
+        <div id="eventMarkers" class="event-markers"></div>
+        <div id="timeMarker" class="time-marker" style="top:0%">
+          <span class="time-marker-ring"></span>
+        </div>
+      </div>
+
+      <div id="eventLabels" class="event-labels" aria-live="polite"></div>
+
+      <section id="nowCard" class="now-card" aria-live="polite">
+        <div class="now-card-accent"></div>
+        <div class="now-card-copy">
+          <p id="currentEventLabel" class="eyebrow">目前環節</p>
+          <h1 id="currentEventName">準備開始</h1>
+          <div class="time-grid">
+            <div>
+              <span>已過時間</span>
+              <strong id="elapsedText">00:00</strong>
+            </div>
+            <div>
+              <span id="nextEventName">距離下一環節</span>
+              <strong id="nextText">—</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="modeBSummary" class="mode-b-summary" aria-label="簡約摘要">
+        <span id="modeBCurrent">準備開始</span>
+        <strong id="modeBRemaining">30:00</strong>
+        <small id="modeBNext">下一環節：開場</small>
+      </section>
+
+      <div id="controls" class="controls" role="toolbar" aria-label="計時控制">
+        <button id="playButton" class="control primary" type="button" aria-label="開始">
+          <span id="playIcon" aria-hidden="true">▶</span><span id="playLabel">開始</span>
+        </button>
+        <button id="resetButton" class="control" type="button" aria-label="重設">
+          <span aria-hidden="true">↺</span><span>重設</span>
+        </button>
+        <button id="settingsButton" class="control" type="button" aria-label="設定">
+          <span aria-hidden="true">⚙</span><span>設定</span>
+        </button>
+        <button id="collapseButton" class="control" type="button" aria-label="收起詳情">
+          <span aria-hidden="true">‹</span><span>收起</span>
+        </button>
+      </div>
+
+      <button id="peekButton" class="peek-button" type="button" aria-label="開啟控制">•••</button>
+    </section>
+
+    <dialog id="settingsDialog" class="settings-dialog">
+      <form id="settingsForm" method="dialog">
+        <header class="dialog-header">
+          <div>
+            <p class="eyebrow">FLOWLINE</p>
+            <h2>時間線設定</h2>
+          </div>
+          <button id="closeSettingsButton" class="icon-button" type="button" aria-label="關閉">×</button>
+        </header>
+
+        <div class="settings-scroll">
+          <label class="field">
+            <span>流程名稱</span>
+            <input id="sessionNameInput" type="text" maxlength="48" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>總時間（分鐘）</span>
+            <input id="durationInput" type="number" min="1" max="480" step="1" inputmode="numeric">
+          </label>
+
+          <fieldset class="mode-picker">
+            <legend>顯示模式</legend>
+            <label>
+              <input type="radio" name="displayMode" value="a">
+              <span><b>A</b><em>極簡</em><small>平時只顯示 Timeline</small></span>
+            </label>
+            <label>
+              <input type="radio" name="displayMode" value="b">
+              <span><b>B</b><em>簡約</em><small>保留低調摘要</small></span>
+            </label>
+          </fieldset>
+
+          <div class="section-heading">
+            <div><h3>環節</h3><p>位置會按「開始分鐘 ÷ 總時間」固定。</p></div>
+            <button id="addEventButton" class="text-button" type="button">＋ 新增</button>
+          </div>
+          <div id="eventEditor" class="event-editor"></div>
+        </div>
+
+        <footer class="dialog-footer">
+          <button id="restoreDemoButton" class="secondary-button" type="button">載入示範</button>
+          <button id="saveSettingsButton" class="save-button" type="submit">儲存流程</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </main>
+  <script>
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'flowline-overlay-v03';
+  const defaultConfig = {
+    sessionName: '管理層簡報',
+    durationMinutes: 30,
+    displayMode: 'a',
+    events: [
+      { id: 'intro', name: '開場', minute: 0, color: '#8c9aa8' },
+      { id: 'context', name: '背景與目標', minute: 4, color: '#56a7d8' },
+      { id: 'main', name: '重點方案', minute: 10, color: '#8a74d7' },
+      { id: 'demo', name: '示範', minute: 18, color: '#d19758' },
+      { id: 'qa', name: '問答', minute: 25, color: '#5ca879' },
+      { id: 'end', name: '結語', minute: 30, color: '#d56969' }
+    ]
+  };
+
+  const state = {
+    config: loadConfig(),
+    elapsedMs: 0,
+    startedAt: null,
+    running: false,
+    expanded: false,
+    rafId: null,
+    lastRenderedSecond: -1,
+    toastTimer: null
+  };
+
+  const $ = id => document.getElementById(id);
+  const els = {
+    app: $('app'), stage: $('stage'), timelineToggle: $('timelineToggle'), eventMarkers: $('eventMarkers'),
+    timeMarker: $('timeMarker'), eventLabels: $('eventLabels'), nowCard: $('nowCard'), currentEventName: $('currentEventName'),
+    elapsedText: $('elapsedText'), nextText: $('nextText'), nextEventName: $('nextEventName'),
+    modeBCurrent: $('modeBCurrent'), modeBRemaining: $('modeBRemaining'), modeBNext: $('modeBNext'),
+    controls: $('controls'), playButton: $('playButton'), playIcon: $('playIcon'), playLabel: $('playLabel'),
+    resetButton: $('resetButton'), settingsButton: $('settingsButton'), collapseButton: $('collapseButton'), peekButton: $('peekButton'),
+    settingsDialog: $('settingsDialog'), settingsForm: $('settingsForm'), closeSettingsButton: $('closeSettingsButton'),
+    sessionNameInput: $('sessionNameInput'), durationInput: $('durationInput'), eventEditor: $('eventEditor'),
+    addEventButton: $('addEventButton'), restoreDemoButton: $('restoreDemoButton'), toast: $('toast')
+  };
+
+  init();
+
+  function init() {
+    normalizeConfig(state.config);
+    applyDisplayMode();
+    bindEvents();
+    renderStaticTimeline();
+    renderTime(true);
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  function bindEvents() {
+    els.timelineToggle.addEventListener('click', toggleExpanded);
+    els.peekButton.addEventListener('click', () => setExpanded(true));
+    els.collapseButton.addEventListener('click', () => setExpanded(false));
+    els.playButton.addEventListener('click', toggleTimer);
+    els.resetButton.addEventListener('click', resetTimer);
+    els.settingsButton.addEventListener('click', openSettings);
+    els.closeSettingsButton.addEventListener('click', closeSettings);
+    els.addEventButton.addEventListener('click', addEventRow);
+    els.restoreDemoButton.addEventListener('click', restoreDemoToForm);
+    els.settingsForm.addEventListener('submit', saveSettingsFromForm);
+    els.settingsDialog.addEventListener('click', event => {
+      if (event.target === els.settingsDialog) closeSettings();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) renderTime(true);
+    });
+    window.addEventListener('resize', () => renderTime(true));
+  }
+
+  function loadConfig() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      return saved && Array.isArray(saved.events) ? saved : structuredClone(defaultConfig);
+    } catch (_) {
+      return structuredClone(defaultConfig);
+    }
+  }
+
+  function persistConfig() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.config));
+  }
+
+  function normalizeConfig(config) {
+    config.sessionName = String(config.sessionName || 'FlowLine');
+    config.durationMinutes = clamp(Number(config.durationMinutes) || 30, 1, 480);
+    config.displayMode = config.displayMode === 'b' ? 'b' : 'a';
+    config.events = (config.events || []).map((event, index) => ({
+      id: event.id || makeId(),
+      name: String(event.name || `環節 ${index + 1}`).slice(0, 48),
+      minute: clamp(Number(event.minute) || 0, 0, config.durationMinutes),
+      color: validColor(event.color) ? event.color : '#8c9aa8'
+    })).sort((a, b) => a.minute - b.minute);
+    if (!config.events.length || config.events[0].minute !== 0) {
+      config.events.unshift({ id: makeId(), name: '開始', minute: 0, color: '#8c9aa8' });
+    }
+  }
+
+  function applyDisplayMode() {
+    els.app.classList.toggle('mode-a', state.config.displayMode === 'a');
+    els.app.classList.toggle('mode-b', state.config.displayMode === 'b');
+  }
+
+  function setExpanded(expanded) {
+    state.expanded = expanded;
+    els.app.classList.toggle('is-collapsed', !expanded);
+    els.timelineToggle.setAttribute('aria-expanded', String(expanded));
+    els.timelineToggle.setAttribute('aria-label', expanded ? '隱藏時間線詳情' : '顯示時間線詳情');
+    renderTime(true);
+  }
+
+  function toggleExpanded() { setExpanded(!state.expanded); }
+
+  function renderStaticTimeline() {
+    const duration = state.config.durationMinutes;
+    els.eventMarkers.replaceChildren();
+    els.eventLabels.replaceChildren();
+
+    state.config.events.forEach((event, index) => {
+      const position = clamp(event.minute / duration * 100, 0, 100);
+      const marker = document.createElement('span');
+      marker.className = 'event-marker';
+      marker.dataset.index = String(index);
+      marker.style.top = `${position}%`;
+      marker.style.setProperty('--event-color', event.color);
+      els.eventMarkers.appendChild(marker);
+
+      const label = document.createElement('div');
+      label.className = 'event-label';
+      label.dataset.index = String(index);
+      label.style.top = `${position}%`;
+      label.style.setProperty('--event-color', event.color);
+      const dot = document.createElement('i');
+      const name = document.createElement('b');
+      name.textContent = event.name;
+      const time = document.createElement('time');
+      time.textContent = minuteLabel(event.minute);
+      label.append(dot, name, time);
+      els.eventLabels.appendChild(label);
+    });
+  }
+
+  function currentElapsedMs() {
+    const durationMs = state.config.durationMinutes * 60000;
+    const value = state.running && state.startedAt !== null
+      ? state.elapsedMs + (Date.now() - state.startedAt)
+      : state.elapsedMs;
+    return clamp(value, 0, durationMs);
+  }
+
+  function renderTime(force = false) {
+    const elapsedMs = currentElapsedMs();
+    const elapsedSecond = Math.floor(elapsedMs / 1000);
+    if (!force && elapsedSecond === state.lastRenderedSecond) {
+      scheduleFrame();
+      return;
+    }
+    state.lastRenderedSecond = elapsedSecond;
+
+    const durationMs = state.config.durationMinutes * 60000;
+    const progress = durationMs ? clamp(elapsedMs / durationMs, 0, 1) : 0;
+    const elapsedMinutes = elapsedMs / 60000;
+    const currentIndex = findCurrentEventIndex(elapsedMinutes);
+    const current = state.config.events[currentIndex] || null;
+    const next = state.config.events.find(event => event.minute > elapsedMinutes + 0.00001) || null;
+    const nextMs = next ? Math.max(0, next.minute * 60000 - elapsedMs) : Math.max(0, durationMs - elapsedMs);
+    const remainingMs = Math.max(0, durationMs - elapsedMs);
+
+    els.timeMarker.style.top = `${progress * 100}%`;
+    els.elapsedText.textContent = formatDuration(elapsedMs);
+    els.currentEventName.textContent = current ? current.name : '準備開始';
+    els.nowCard.style.setProperty('--current-color', current ? current.color : '#9aa5b1');
+    els.nextEventName.textContent = next ? `距離「${next.name}」` : '距離流程結束';
+    els.nextText.textContent = formatDuration(nextMs);
+
+    els.modeBCurrent.textContent = current ? current.name : '準備開始';
+    els.modeBRemaining.textContent = formatDuration(remainingMs);
+    els.modeBNext.textContent = next ? `下一環節：${next.name} · ${formatDuration(nextMs)}` : '最後環節';
+
+    const urgentSeconds = nextMs / 1000;
+    els.timeMarker.classList.toggle('urgent', urgentSeconds <= 120 && urgentSeconds > 30);
+    els.timeMarker.classList.toggle('critical', urgentSeconds <= 30 && remainingMs > 0);
+
+    [...els.eventMarkers.children].forEach((marker, index) => {
+      marker.classList.toggle('completed', index < currentIndex || state.config.events[index].minute * 60000 < elapsedMs);
+      marker.classList.toggle('current', index === currentIndex);
+    });
+    [...els.eventLabels.children].forEach((label, index) => {
+      label.classList.toggle('completed', index < currentIndex || state.config.events[index].minute * 60000 < elapsedMs);
+      label.classList.toggle('current', index === currentIndex);
+    });
+
+    if (state.running && elapsedMs >= durationMs) finishTimer();
+    updatePlayButton();
+    scheduleFrame();
+  }
+
+  function findCurrentEventIndex(elapsedMinutes) {
+    let index = 0;
+    state.config.events.forEach((event, i) => {
+      if (event.minute <= elapsedMinutes) index = i;
+    });
+    return index;
+  }
+
+  function scheduleFrame() {
+    if (state.rafId) cancelAnimationFrame(state.rafId);
+    state.rafId = state.running ? requestAnimationFrame(() => renderTime(false)) : null;
+  }
+
+  function toggleTimer() {
+    if (state.running) pauseTimer(); else startTimer();
+  }
+
+  function startTimer() {
+    const durationMs = state.config.durationMinutes * 60000;
+    if (state.elapsedMs >= durationMs) state.elapsedMs = 0;
+    state.startedAt = Date.now();
+    state.running = true;
+    setExpanded(state.expanded || state.config.displayMode === 'b');
+    updatePlayButton();
+    renderTime(true);
+    showToast(state.elapsedMs > 0 ? '已繼續計時' : '計時開始');
+  }
+
+  function pauseTimer() {
+    state.elapsedMs = currentElapsedMs();
+    state.startedAt = null;
+    state.running = false;
+    updatePlayButton();
+    renderTime(true);
+    showToast('已暫停');
+  }
+
+  function finishTimer() {
+    state.elapsedMs = state.config.durationMinutes * 60000;
+    state.startedAt = null;
+    state.running = false;
+    showToast('流程時間已到');
+  }
+
+  function resetTimer() {
+    state.elapsedMs = 0;
+    state.startedAt = null;
+    state.running = false;
+    state.lastRenderedSecond = -1;
+    renderTime(true);
+    showToast('已重設至 00:00');
+  }
+
+  function updatePlayButton() {
+    els.playIcon.textContent = state.running ? 'Ⅱ' : '▶';
+    els.playLabel.textContent = state.running ? '暫停' : (state.elapsedMs > 0 ? '繼續' : '開始');
+    els.playButton.setAttribute('aria-label', els.playLabel.textContent);
+  }
+
+  function openSettings() {
+    if (state.running) pauseTimer();
+    populateSettingsForm(state.config);
+    if (typeof els.settingsDialog.showModal === 'function') els.settingsDialog.showModal();
+    else els.settingsDialog.setAttribute('open', '');
+  }
+
+  function closeSettings() {
+    if (typeof els.settingsDialog.close === 'function') els.settingsDialog.close();
+    else els.settingsDialog.removeAttribute('open');
+  }
+
+  function populateSettingsForm(config) {
+    els.sessionNameInput.value = config.sessionName;
+    els.durationInput.value = String(config.durationMinutes);
+    const modeInput = els.settingsForm.querySelector(`input[name="displayMode"][value="${config.displayMode}"]`);
+    if (modeInput) modeInput.checked = true;
+    els.eventEditor.replaceChildren();
+    config.events.forEach(event => appendEventRow(event));
+  }
+
+  function appendEventRow(event) {
+    const row = document.createElement('div');
+    row.className = 'event-row';
+    row.dataset.id = event.id || makeId();
+
+    const color = document.createElement('input');
+    color.type = 'color'; color.value = validColor(event.color) ? event.color : '#8c9aa8'; color.setAttribute('aria-label', '環節顏色');
+    const name = document.createElement('input');
+    name.type = 'text'; name.value = event.name || ''; name.maxLength = 48; name.placeholder = '環節名稱'; name.setAttribute('aria-label', '環節名稱');
+    const minute = document.createElement('input');
+    minute.type = 'number'; minute.min = '0'; minute.max = String(clamp(Number(els.durationInput.value) || 30, 1, 480)); minute.step = '0.5'; minute.value = String(event.minute ?? 0); minute.inputMode = 'decimal'; minute.setAttribute('aria-label', '開始分鐘');
+    const remove = document.createElement('button');
+    remove.type = 'button'; remove.className = 'delete-event'; remove.textContent = '×'; remove.setAttribute('aria-label', '刪除環節');
+    remove.addEventListener('click', () => row.remove());
+    row.append(color, name, minute, remove);
+    els.eventEditor.appendChild(row);
+  }
+
+  function addEventRow() {
+    const duration = clamp(Number(els.durationInput.value) || 30, 1, 480);
+    const rows = getEventRows();
+    const suggested = rows.length ? Math.min(duration, Math.max(...rows.map(item => item.minute)) + 5) : 0;
+    appendEventRow({ id: makeId(), name: '新環節', minute: suggested, color: '#6f8da6' });
+    els.eventEditor.lastElementChild?.querySelector('input[type="text"]')?.focus();
+  }
+
+  function getEventRows() {
+    return [...els.eventEditor.querySelectorAll('.event-row')].map(row => ({
+      id: row.dataset.id || makeId(),
+      color: row.querySelector('input[type="color"]').value,
+      name: row.querySelector('input[type="text"]').value.trim(),
+      minute: Number(row.querySelector('input[type="number"]').value)
+    }));
+  }
+
+  function saveSettingsFromForm(event) {
+    event.preventDefault();
+    const duration = clamp(Number(els.durationInput.value) || 30, 1, 480);
+    let events = getEventRows().filter(item => item.name && Number.isFinite(item.minute));
+    events = events.map(item => ({ ...item, minute: clamp(item.minute, 0, duration) })).sort((a, b) => a.minute - b.minute);
+    if (!events.length) {
+      showToast('請至少保留一個環節');
+      return;
+    }
+    const selectedMode = els.settingsForm.querySelector('input[name="displayMode"]:checked');
+    state.config = {
+      sessionName: els.sessionNameInput.value.trim() || 'FlowLine',
+      durationMinutes: duration,
+      displayMode: selectedMode?.value === 'b' ? 'b' : 'a',
+      events
+    };
+    normalizeConfig(state.config);
+    persistConfig();
+    resetTimer();
+    applyDisplayMode();
+    renderStaticTimeline();
+    renderTime(true);
+    closeSettings();
+    setExpanded(false);
+    showToast('流程已儲存');
+  }
+
+  function restoreDemoToForm() {
+    populateSettingsForm(structuredClone(defaultConfig));
+    showToast('已載入示範，按「儲存流程」套用');
+  }
+
+  function showToast(message) {
+    clearTimeout(state.toastTimer);
+    els.toast.textContent = message;
+    els.toast.classList.add('show');
+    state.toastTimer = setTimeout(() => els.toast.classList.remove('show'), 1900);
+  }
+
+  function formatDuration(milliseconds) {
+    const total = Math.max(0, Math.ceil(milliseconds / 1000));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = total % 60;
+    return hours > 0
+      ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+      : `${pad(minutes)}:${pad(seconds)}`;
+  }
+
+  function minuteLabel(minute) {
+    const totalSeconds = Math.round(minute * 60);
+    return `${pad(Math.floor(totalSeconds / 60))}:${pad(totalSeconds % 60)}`;
+  }
+
+  function pad(value) { return String(value).padStart(2, '0'); }
+  function clamp(value, min, max) { return Math.min(max, Math.max(min, value)); }
+  function makeId() { return `event-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`; }
+  function validColor(value) { return /^#[0-9a-f]{6}$/i.test(String(value || '')); }
+})();
+
+  </script>
+</body>
+</html>
